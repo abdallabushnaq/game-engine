@@ -94,18 +94,18 @@ public class Radio implements IRadio {
         if (!silent) {
             long   time = System.currentTimeMillis();
             String text = cleanupAiAnswer(askAi(id, prompt, tags));
-            if (text != null) {
+            if (text != null && !text.isBlank()) {
                 long delta = System.currentTimeMillis() - time;
                 logger.info(String.format("LLM: '%s' - %dms", text, delta));
                 return text;
             }
         }
-        //not an AI message id
+        //silent message, not an AI message id, or the AI is not available
         List<String> options = stringOptions.get(id);
         if (options == null || options.isEmpty()) {
             return null;
         }
-        return options.get(random.nextInt(options.size()));
+        return tags.replaceAllPreTags(options.get(random.nextInt(options.size())));
     }
 
     /**
@@ -218,6 +218,9 @@ public class Radio implements IRadio {
     }
 
     private String removeUnwantedCharactersFromReponse(String rawResponse) {
+        if (rawResponse == null) {
+            return null;
+        }
         return rawResponse.replaceAll("<[^>]+>", "").trim();
     }
 

@@ -118,23 +118,50 @@ public class TTSPlayer extends AbstractAudioProducer {
     }
 
     private void checkSpokenMessages() {
+        RadioMessage spokenRadioMessage = null;
         try {
             //currently playing
-            RadioMessage spokenRadioMessage = null;
             synchronized (messagesLock) {
                 if (spokenMessageList.isEmpty())
                     return;
                 spokenRadioMessage = spokenMessageList.removeFirst();
             }
+            if (spokenRadioMessage.getMessages().isEmpty()) {
+                deliverWithoutSpeech(spokenRadioMessage);
+                return;
+            }
+            //only queue the waves once all of them could be generated, otherwise the last wave might be missing and the partner is never notified
+            List<RadioWave> waves = new ArrayList<>();
             for (int i = 0; i < spokenRadioMessage.getMessages().size(); i++) {
                 byte[] wavFileBytes = audioEngine.ttsManager.generateMinionSpeech(spokenRadioMessage.getTags().removeAllPostTags(spokenRadioMessage.getMessages().get(i)), String.valueOf(spokenRadioMessage.getFrom().getId()), 1.2f, 1.05f, 1.1f);
                 byte[] bytes        = extractAudioDataFromWav(wavFileBytes);
-                synchronized (messagesLock) {
-                    spakenRadioWaveList.add(new RadioWave(bytes, spokenRadioMessage, i));
-                }
+                waves.add(new RadioWave(bytes, spokenRadioMessage, i));
+            }
+            synchronized (messagesLock) {
+                spakenRadioWaveList.addAll(waves);
+            }
+        } catch (Throwable t) {
+            logger.error("Could not generate speech, delivering message without audio: {}", t.getMessage(), t);
+            if (spokenRadioMessage != null) {
+                deliverWithoutSpeech(spokenRadioMessage);
+            }
+        }
+    }
+
+    /**
+     * Deliver a message that cannot be spoken, e.g. because the tts service is not available.
+     * The simulation depends on every message reaching its receiver.
+     */
+    private void deliverWithoutSpeech(RadioMessage rm) {
+        try {
+            for (int i = 0; i < rm.getMessages().size(); i++) {
+                rm.getFrom().notifyStartedTalking(new RadioWave(new byte[0], rm, i));//subtitles
             }
         } catch (Throwable t) {
             logger.error(t.getMessage(), t);
+        }
+        synchronized (messagesLock) {
+            silentMessages.add(rm);//the silent message checker notifies the receiver
         }
     }
 
